@@ -28,6 +28,8 @@ export enum Permission {
   RECENT_VIEW = 67108864,
   WATCHLIST_VIEW = 134217728,
   MANAGE_BLOCKLIST = 268435456,
+  // No longer checked: every signed in user sees download progress. Kept so
+  // the bit is not reused for something else in stored permission values.
   VIEW_DOWNLOADS = 536870912,
   VIEW_BLOCKLIST = 1073741824,
 }
