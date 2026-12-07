@@ -3,7 +3,7 @@ import { Permission } from '@server/lib/permissions';
 import { createHash } from 'node:crypto';
 
 /**
- * What a user with View Downloads but without Admin gets to see of a download:
+ * What a signed in user without Admin gets to see of a download:
  * enough to draw a progress bar, an ETA and a status, and nothing that names
  * the release or the client, indexer or quality it came through.
  */
@@ -54,6 +54,11 @@ export const restrictDownloadingItem = (
 
 export type DownloadVisibility = 'full' | 'restricted' | 'none';
 
+/**
+ * Every signed in user sees the progress of active downloads, so a request
+ * shows how far along it is instead of just "Requested". Release names and
+ * download client details stay visible to admins only.
+ */
 export const getDownloadVisibility = (user?: {
   hasPermission: (permissions: Permission) => boolean;
 }): DownloadVisibility => {
@@ -61,11 +66,7 @@ export const getDownloadVisibility = (user?: {
     return 'none';
   }
 
-  if (user.hasPermission(Permission.ADMIN)) {
-    return 'full';
-  }
-
-  return user.hasPermission(Permission.VIEW_DOWNLOADS) ? 'restricted' : 'none';
+  return user.hasPermission(Permission.ADMIN) ? 'full' : 'restricted';
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {

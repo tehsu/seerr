@@ -95,7 +95,7 @@ describe('redactDownloadStatus', () => {
     assert.strictEqual(first.downloadId, second.downloadId);
   });
 
-  it('removes downloads entirely for users without the permission', () => {
+  it('removes downloads entirely for signed out requests', () => {
     const redacted = redactDownloadStatus(
       {
         results: [
@@ -205,11 +205,8 @@ describe('filterDownloadStatus', () => {
     assert.strictEqual(item.downloadId, downloadingItem.downloadId);
   });
 
-  it('shows users with View Downloads only the progress and status', async () => {
-    const agent = await loginAs(
-      'demo@seerr.dev',
-      Permission.REQUEST | Permission.VIEW_DOWNLOADS
-    );
+  it('shows every signed in user the progress and status', async () => {
+    const agent = await loginAs('demo@seerr.dev', Permission.REQUEST);
     const res = await agent.get(`/media/${mediaId}`);
 
     assert.strictEqual(res.status, 200);
@@ -220,15 +217,19 @@ describe('filterDownloadStatus', () => {
     );
     assert.strictEqual(item.sizeLeft, 250);
     assert.strictEqual(item.status, 'completed');
+    assert.strictEqual(item.title, undefined);
+    assert.strictEqual(item.indexer, undefined);
+    assert.strictEqual(res.body.mediaInfo.tmdbId, 12345);
   });
 
-  it('shows users without View Downloads no downloads at all', async () => {
-    const agent = await loginAs('demo@seerr.dev', Permission.REQUEST);
+  it('shows signed in users with no permissions the progress and status', async () => {
+    const agent = await loginAs('demo@seerr.dev', Permission.NONE);
     const res = await agent.get(`/media/${mediaId}`);
 
     assert.strictEqual(res.status, 200);
-    assert.deepStrictEqual(res.body.mediaInfo.downloadStatus, []);
-    assert.strictEqual(res.body.mediaInfo.tmdbId, 12345);
+    const [item] = res.body.mediaInfo.downloadStatus;
+    assert.strictEqual(item.sizeLeft, 250);
+    assert.strictEqual(item.title, undefined);
   });
 
   it('shows signed out requests no downloads', async () => {
