@@ -419,6 +419,33 @@ class SonarrAPI extends ServarrBase<{
     }
   }
 
+  /**
+   * Deletes episode files from disk, leaving the series, its seasons and the
+   * rest of its files in place. A file that is already gone is skipped.
+   */
+  public async deleteEpisodeFiles(episodeFileIds: number[]): Promise<void> {
+    for (const episodeFileId of episodeFileIds) {
+      try {
+        await this.axios.delete(`/episodefile/${episodeFileId}`);
+      } catch (e) {
+        if (e?.response?.status === 404) {
+          logger.info('Episode file already removed from Sonarr', {
+            label: 'Sonarr API',
+            episodeFileId,
+          });
+          continue;
+        }
+
+        logger.error('Failed to delete episode file', {
+          label: 'Sonarr API',
+          errorMessage: e.message,
+          episodeFileId,
+        });
+        throw new Error('Failed to delete episode file', { cause: e });
+      }
+    }
+  }
+
   public async monitorEpisodes(episodeIds: number[]): Promise<void> {
     try {
       await this.axios.put('/episode/monitor', {

@@ -8020,6 +8020,8 @@ paths:
       description: |
         Removes the media item an issue was reported against from its Radarr/Sonarr server (including any files), then requests it again so Radarr/Sonarr searches for a replacement, and resolves the issue.
 
+        When the issue was reported against a specific season or episode of a series, only the files for that season or episode are deleted from Sonarr and searched for again; the series and the rest of its files are kept. If Sonarr does not have the reported season or episode, nothing is deleted and a 409 is returned.
+
         Blocklisted media is not searched for again. Media that no Radarr/Sonarr server manages has no files for Seerr to delete, so it is simply removed from Seerr instead; removing the media also deletes any issues reported against it.
 
         Requires the `MANAGE_ISSUES` and `MANAGE_REQUESTS` permissions, or `ADMIN`.

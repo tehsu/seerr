@@ -1,5 +1,5 @@
 import { IssueStatus, IssueType } from '@server/constants/issue';
-import { MediaStatus } from '@server/constants/media';
+import { MediaStatus, MediaType } from '@server/constants/media';
 import { getRepository } from '@server/datasource';
 import Issue from '@server/entity/Issue';
 import IssueComment from '@server/entity/IssueComment';
@@ -10,7 +10,9 @@ import type {
   IssueResultsResponse,
 } from '@server/interfaces/api/issueInterfaces';
 import deleteMediaFile, {
+  EpisodesNotInServiceError,
   MediaServiceNotConfiguredError,
+  deleteEpisodeFiles,
 } from '@server/lib/mediaDeletion';
 import searchMediaRelease, {
   MediaNotInServiceError,
@@ -553,6 +555,78 @@ issueRoutes.delete<{ issueId: string }>(
       } else {
         await mediaRepository.remove(media);
       }
+
+      return res.status(204).send();
+    }
+
+    // An issue reported against a season or an episode is about that season or
+    // episode alone, so only its files are deleted and searched for again. The
+    // series stays in Sonarr, and in Seerr, with the rest of its files intact.
+    if (media.mediaType === MediaType.TV && issue.problemSeason > 0) {
+      const target = {
+        season: issue.problemSeason,
+        episode: issue.problemEpisode,
+      };
+
+      try {
+        for (const is4k of versions) {
+          await deleteEpisodeFiles(media, is4k, target);
+        }
+      } catch (e) {
+        logger.error(
+          'Something went wrong deleting episode files for an issue.',
+          {
+            label: 'Issue',
+            errorMessage: e.message,
+            issueId: Number(req.params.issueId),
+            mediaId: media.id,
+            ...target,
+          }
+        );
+
+        const isServiceError =
+          e instanceof MediaServiceNotConfiguredError ||
+          e instanceof MediaNotInServiceError ||
+          e instanceof EpisodesNotInServiceError;
+
+        return next({
+          status: isServiceError ? 409 : 500,
+          message: isServiceError
+            ? e.message
+            : 'Something went wrong deleting the episode files.',
+        });
+      }
+
+      // Blocklisted media is meant to stay gone, so it never gets searched for
+      // again.
+      if (media.status !== MediaStatus.BLOCKLISTED) {
+        try {
+          for (const is4k of versions) {
+            await searchMediaRelease(media, is4k, target);
+          }
+        } catch (e) {
+          logger.error(
+            'Deleted the episode files for an issue, but failed to search for them again.',
+            {
+              label: 'Issue',
+              errorMessage: e.message,
+              issueId: Number(req.params.issueId),
+              mediaId: media.id,
+              ...target,
+            }
+          );
+
+          return next({
+            status: 500,
+            message:
+              'The episode files were deleted, but the search could not be started.',
+          });
+        }
+      }
+
+      issue.status = IssueStatus.RESOLVED;
+      issue.modifiedBy = req.user;
+      await issueRepository.save(issue);
 
       return res.status(204).send();
     }

@@ -76,6 +76,10 @@ const messages = defineMessages('components.IssueDetails', {
   deletemedia: 'Delete & Search Again',
   deletemediatip:
     'Removes the {mediaType} and its files from {arr}, then searches for a replacement and resolves this issue.',
+  deleteseasontip:
+    'Deletes the files for season {seasonNumber} from Sonarr, then searches for a replacement and resolves this issue. The rest of the series is kept.',
+  deleteepisodetip:
+    'Deletes the file for season {seasonNumber} episode {episodeNumber} from Sonarr, then searches for a replacement and resolves this issue. The rest of the series is kept.',
   toastmediadeleted: 'Media deleted! Searching for a replacement now.',
   toastmediadeletefailed: 'Something went wrong while deleting the media.',
   movie: 'movie',
@@ -223,15 +227,27 @@ const IssueDetails = () => {
         <span>{intl.formatMessage(messages.deletemedia)}</span>
       </ConfirmButton>
       <div className="mt-1 text-xs text-gray-400">
-        {intl.formatMessage(messages.deletemediatip, {
-          mediaType: intl.formatMessage(
-            issueData.media.mediaType === MediaType.MOVIE
-              ? messages.movie
-              : messages.series
-          ),
-          arr:
-            issueData.media.mediaType === MediaType.MOVIE ? 'Radarr' : 'Sonarr',
-        })}
+        {issueData.media.mediaType === MediaType.TV &&
+        issueData.problemSeason > 0
+          ? issueData.problemEpisode > 0
+            ? intl.formatMessage(messages.deleteepisodetip, {
+                seasonNumber: issueData.problemSeason,
+                episodeNumber: issueData.problemEpisode,
+              })
+            : intl.formatMessage(messages.deleteseasontip, {
+                seasonNumber: issueData.problemSeason,
+              })
+          : intl.formatMessage(messages.deletemediatip, {
+              mediaType: intl.formatMessage(
+                issueData.media.mediaType === MediaType.MOVIE
+                  ? messages.movie
+                  : messages.series
+              ),
+              arr:
+                issueData.media.mediaType === MediaType.MOVIE
+                  ? 'Radarr'
+                  : 'Sonarr',
+            })}
       </div>
     </div>
   ) : null;

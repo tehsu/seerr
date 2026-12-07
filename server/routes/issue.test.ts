@@ -57,6 +57,19 @@ const deleteMediaFileMock = mock.method(
   (media: Media, is4k?: boolean) => deleteMediaFileImpl(media, is4k)
 ).mock;
 
+let deleteEpisodeFilesImpl: typeof mediaDeletion.deleteEpisodeFiles =
+  async () => undefined;
+
+const deleteEpisodeFilesMock = mock.method(
+  mediaDeletion,
+  'deleteEpisodeFiles',
+  (
+    media: Media,
+    is4k: boolean,
+    target: mediaReleaseSearch.ReleaseSearchTarget
+  ) => deleteEpisodeFilesImpl(media, is4k, target)
+).mock;
+
 // Which Radarr/Sonarr command a search turns into is covered by the release
 // search tests, so it is stubbed out here unless a test asks for the real thing.
 const searchMediaRelease = mediaReleaseSearch.default;
@@ -120,6 +133,8 @@ beforeEach(() => {
   sendNotificationMock.resetCalls();
   deleteMediaFileMock.resetCalls();
   deleteMediaFileImpl = async () => undefined;
+  deleteEpisodeFilesMock.resetCalls();
+  deleteEpisodeFilesImpl = async () => undefined;
   searchMediaReleaseMock.resetCalls();
   searchMediaReleaseImpl = async () => undefined;
 });
@@ -692,6 +707,146 @@ describe('DELETE /issue/:issueId/media', () => {
       await getRepository(Media).findOne({ where: { id: media.id } }),
       null
     );
+    const persistedIssue = await getRepository(Issue).findOneOrFail({
+      where: { id: issue.id },
+    });
+    assert.strictEqual(persistedIssue.status, IssueStatus.OPEN);
+  });
+
+  it('only deletes the reported episode of a series and searches for it again', async () => {
+    const media = await seedMedia({
+      mediaType: MediaType.TV,
+      serviceId: 0,
+      externalServiceId: 4,
+    });
+    const issue = await seedIssue(media, {
+      problemSeason: 2,
+      problemEpisode: 5,
+    });
+    const mediaRequest = await seedRequest(media);
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.delete(`/issue/${issue.id}/media`);
+
+    assert.strictEqual(res.status, 204);
+    // the series itself is never removed from Sonarr
+    assert.strictEqual(deleteMediaFileMock.callCount(), 0);
+    assert.deepStrictEqual(
+      deleteEpisodeFilesMock.calls.map((call) => [
+        call.arguments[1],
+        call.arguments[2],
+      ]),
+      [[false, { season: 2, episode: 5 }]]
+    );
+    assert.deepStrictEqual(
+      searchMediaReleaseMock.calls.map((call) => [
+        call.arguments[1],
+        call.arguments[2],
+      ]),
+      [[false, { season: 2, episode: 5 }]]
+    );
+
+    // the rest of the series is untouched, so Seerr keeps tracking it
+    const persistedMedia = await getRepository(Media).findOneOrFail({
+      where: { id: media.id },
+    });
+    assert.strictEqual(persistedMedia.serviceId, 0);
+    assert.strictEqual(persistedMedia.externalServiceId, 4);
+    assert.strictEqual(persistedMedia.status, MediaStatus.AVAILABLE);
+
+    // and no request is re-sent, which would re-grab every season
+    const persistedRequest = await getRepository(MediaRequest).findOneOrFail({
+      where: { id: mediaRequest.id },
+    });
+    assert.strictEqual(persistedRequest.status, MediaRequestStatus.COMPLETED);
+
+    const persistedIssue = await getRepository(Issue).findOneOrFail({
+      where: { id: issue.id },
+    });
+    assert.strictEqual(persistedIssue.status, IssueStatus.RESOLVED);
+  });
+
+  it('only deletes the reported season of a series', async () => {
+    const media = await seedMedia({
+      mediaType: MediaType.TV,
+      serviceId: 0,
+      externalServiceId: 4,
+      serviceId4k: 1,
+      externalServiceId4k: 9,
+      status4k: MediaStatus.AVAILABLE,
+    });
+    const issue = await seedIssue(media, { problemSeason: 3 });
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.delete(`/issue/${issue.id}/media`);
+
+    assert.strictEqual(res.status, 204);
+    assert.strictEqual(deleteMediaFileMock.callCount(), 0);
+    assert.deepStrictEqual(
+      deleteEpisodeFilesMock.calls.map((call) => [
+        call.arguments[1],
+        call.arguments[2],
+      ]),
+      [
+        [false, { season: 3, episode: 0 }],
+        [true, { season: 3, episode: 0 }],
+      ]
+    );
+    assert.deepStrictEqual(
+      searchMediaReleaseMock.calls.map((call) => [
+        call.arguments[1],
+        call.arguments[2],
+      ]),
+      [
+        [false, { season: 3, episode: 0 }],
+        [true, { season: 3, episode: 0 }],
+      ]
+    );
+  });
+
+  it('does not search again for the episode of a blocklisted series', async () => {
+    const media = await seedMedia({
+      mediaType: MediaType.TV,
+      serviceId: 0,
+      externalServiceId: 4,
+      status: MediaStatus.BLOCKLISTED,
+    });
+    const issue = await seedIssue(media, {
+      problemSeason: 1,
+      problemEpisode: 1,
+    });
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.delete(`/issue/${issue.id}/media`);
+
+    assert.strictEqual(res.status, 204);
+    assert.strictEqual(deleteEpisodeFilesMock.callCount(), 1);
+    assert.strictEqual(searchMediaReleaseMock.callCount(), 0);
+  });
+
+  it('leaves the series alone when Sonarr does not have the reported episode', async () => {
+    deleteEpisodeFilesImpl = async () => {
+      throw new mediaDeletion.EpisodesNotInServiceError('Sonarr', {
+        season: 1,
+        episode: 9,
+      });
+    };
+    const media = await seedMedia({
+      mediaType: MediaType.TV,
+      serviceId: 0,
+      externalServiceId: 4,
+    });
+    const issue = await seedIssue(media, {
+      problemSeason: 1,
+      problemEpisode: 9,
+    });
+
+    const agent = await loginAs('admin@seerr.dev', 'test1234');
+    const res = await agent.delete(`/issue/${issue.id}/media`);
+
+    assert.strictEqual(res.status, 409);
+    assert.strictEqual(deleteMediaFileMock.callCount(), 0);
+    assert.strictEqual(searchMediaReleaseMock.callCount(), 0);
     const persistedIssue = await getRepository(Issue).findOneOrFail({
       where: { id: issue.id },
     });
