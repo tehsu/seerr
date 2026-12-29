@@ -12,7 +12,7 @@ import { useUser } from '@app/hooks/useUser';
 import defineMessages from '@app/utils/defineMessages';
 import { Transition } from '@headlessui/react';
 import { XCircleIcon } from '@heroicons/react/24/solid';
-import { MediaServerType } from '@server/constants/server';
+import { MediaServerType, ServerType } from '@server/constants/server';
 import axios from 'axios';
 import { useRouter } from 'next/dist/client/router';
 import Image from 'next/image';
@@ -43,10 +43,14 @@ const mediaServerForms: Record<
 > = {
   jellyfin: {
     serverType: MediaServerType.JELLYFIN,
-    name: 'Jellyfin',
+    name: ServerType.JELLYFIN,
     Logo: JellyfinLogo,
   },
-  emby: { serverType: MediaServerType.EMBY, name: 'Emby', Logo: EmbyLogo },
+  emby: {
+    serverType: MediaServerType.EMBY,
+    name: ServerType.EMBY,
+    Logo: EmbyLogo,
+  },
 };
 
 const Login = () => {
